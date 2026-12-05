@@ -6,7 +6,7 @@ export type WireTraceKind =
   | "approval-gate"
   | "injection-change";
 
-export type WireTraceMode = "pi-native" | "pi-mcp" | "sim-offline";
+export type WireTraceMode = "pi-live" | "pi-native" | "pi-mcp" | "sim-offline";
 
 export interface WireTraceRecord {
   readonly id: string;

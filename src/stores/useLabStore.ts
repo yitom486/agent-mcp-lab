@@ -64,7 +64,17 @@ export const useLabStore = create<LabUiState>((set) => ({
 
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setOpsDrawerOpen: (opsDrawerOpen) => set({ opsDrawerOpen }),
-  setChatDrawerOpen: (chatDrawerOpen) => set({ chatDrawerOpen }),
+  setChatDrawerOpen: (chatDrawerOpen) =>
+    set((state) => ({
+      chatDrawerOpen,
+      sidebarOpen:
+        chatDrawerOpen &&
+        state.chatDockMode === "docked" &&
+        typeof window !== "undefined" &&
+        window.innerWidth < 1440
+          ? false
+          : state.sidebarOpen,
+    })),
   setChatDockMode: (chatDockMode) => set({ chatDockMode }),
   toggleChatDockMode: () =>
     set((state) => ({

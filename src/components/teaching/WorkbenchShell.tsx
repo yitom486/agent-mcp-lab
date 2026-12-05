@@ -246,7 +246,7 @@ export function WorkbenchShell() {
       onOpenChange={setSidebarOpen}
       style={{ "--sidebar-width": "256px", "--sidebar-width-icon": "64px" }}
     >
-      <div className="flex min-h-svh w-full bg-background text-foreground">
+      <div className="flex min-h-svh w-full overflow-x-clip bg-background text-foreground">
         <AnimatedSidebar collapsible="offcanvas" variant="sidebar">
           <AnimatedSidebarHeader className="border-b border-sidebar-border px-4 py-3">
             <div className="flex items-center justify-between">
@@ -331,7 +331,7 @@ export function WorkbenchShell() {
           <AnimatedSidebarRail />
         </AnimatedSidebar>
 
-        <AnimatedSidebarInset className="flex min-w-0 flex-1 flex-col">
+        <AnimatedSidebarInset className="flex min-w-0 flex-1 flex-col overflow-x-clip">
           <header className="sticky top-0 z-30 flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-md">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
@@ -691,7 +691,7 @@ export function WorkbenchShell() {
         </AnimatedSidebarInset>
 
         {chatDrawerOpen && chatDockMode === "docked" ? (
-          <aside className="hidden lg:flex h-svh sticky top-0 w-[430px] xl:w-[480px] shrink-0 flex-col border-l border-border bg-background z-20">
+          <aside className="hidden lg:flex h-svh sticky top-0 w-[370px] xl:w-[410px] 2xl:w-[460px] max-w-[42vw] min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background z-20">
             <LabChatSurface />
           </aside>
         ) : null}

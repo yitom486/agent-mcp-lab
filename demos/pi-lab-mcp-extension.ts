@@ -1,7 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { summarizeProviderPayload, type WireTraceRecord } from "./redact.ts";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const mcpServerPath = path.join(currentDir, "mcp-lab-ops-server.ts");
@@ -15,28 +14,20 @@ async function fetchEnabledMcpTools(): Promise<string[]> {
   const timer = setTimeout(() => controller.abort(), 300);
   try {
     const res = await fetch(`${BASE_URL}/api/ops/tool-config`, { signal: controller.signal });
-    if (!res.ok) return ALL_TOOL_IDS.map((n) => `mcp__lab_ops__${n}`);
-    const data = (await res.json()) as { readonly enabledTools?: unknown };
-    if (!Array.isArray(data.enabledTools)) return ALL_TOOL_IDS.map((n) => `mcp__lab_ops__${n}`);
-    return data.enabledTools
+    if (!res.ok) return [];
+    const data = (await res.json()) as { readonly mcpTools?: unknown };
+    if (!Array.isArray(data.mcpTools)) return [];
+    return data.mcpTools
       .filter(
         (item): item is string =>
           item === "get_lab_health" || item === "query_lab_logs" || item === "run_lab_remediation",
       )
       .map((name) => `mcp__lab_ops__${name}`);
   } catch {
-    return ALL_TOOL_IDS.map((n) => `mcp__lab_ops__${n}`);
+    return [];
   } finally {
     clearTimeout(timer);
   }
-}
-
-function postWireTrace(record: Omit<WireTraceRecord, "id" | "timestamp">): void {
-  void fetch(`${BASE_URL}/api/traces/ingest`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(record),
-  }).catch(() => {});
 }
 
 export default function (pi: ExtensionAPI) {
@@ -72,34 +63,6 @@ export default function (pi: ExtensionAPI) {
     const enabledMcp = await fetchEnabledMcpTools();
     const baseActive = pi.getActiveTools().filter((name) => !OWN_MCP_SET.has(name));
     pi.setActiveTools([...baseActive, ...enabledMcp]);
-    return undefined;
-  });
-
-  pi.on("before_provider_request", (event) => {
-    const summary = summarizeProviderPayload(event.payload);
-    const rawTools = Array.isArray(summary.tools) ? summary.tools : [];
-    const activeNames = rawTools
-      .map((item) => {
-        if (!item || typeof item !== "object") return null;
-        const rec = item as Record<string, unknown>;
-        return typeof rec.name === "string"
-          ? rec.name
-          : rec.function && typeof rec.function === "object" && typeof (rec.function as Record<string, unknown>).name === "string"
-            ? ((rec.function as Record<string, unknown>).name as string)
-            : null;
-      })
-      .filter((name): name is string => Boolean(name));
-
-    postWireTrace({
-      mode: "pi-mcp",
-      kind: "provider-request",
-      status: "success",
-      title: `宿主拼装请求发送给模型（声明 ${activeNames.length} 个 MCP 工具）`,
-      toolLabel: "before_provider_request",
-      meta: `${activeNames.length} tools`,
-      activeTools: activeNames,
-      requestPayload: summary,
-    });
     return undefined;
   });
 }

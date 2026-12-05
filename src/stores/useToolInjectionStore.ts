@@ -3,8 +3,8 @@ import { buildOpsUrl, resolveOpsApiBase } from "@/lib/opsApiBase";
 import { useWireTraceStore } from "@/stores/useWireTraceStore";
 
 export type LabToolId = "get_lab_health" | "query_lab_logs" | "run_lab_remediation";
-export type InjectionProtocolMode = "native-fc" | "mcp-stdio";
-export type ToolPresetKind = "none" | "readonly" | "full";
+export type ToolGroupKind = "native" | "mcp";
+export type ToolPresetKind = "builtin-only" | "native-only" | "mcp-only" | "both";
 
 export interface LabToolMeta {
   readonly id: LabToolId;
@@ -67,6 +67,12 @@ export const LAB_TOOL_CATALOG: readonly LabToolMeta[] = [
   },
 ];
 
+const ALL_IDS: readonly LabToolId[] = [
+  "get_lab_health",
+  "query_lab_logs",
+  "run_lab_remediation",
+];
+
 function isLabToolId(value: unknown): value is LabToolId {
   return (
     value === "get_lab_health" ||
@@ -76,43 +82,49 @@ function isLabToolId(value: unknown): value is LabToolId {
 }
 
 interface ToolInjectionStoreState {
-  enabledTools: readonly LabToolId[];
-  protocolMode: InjectionProtocolMode;
+  nativeTools: readonly LabToolId[];
+  mcpTools: readonly LabToolId[];
   syncing: boolean;
   lastSyncedSource: "local-bun" | "offline-sim";
-  toggleTool: (id: LabToolId) => Promise<void>;
+  toggleNativeTool: (id: LabToolId) => Promise<void>;
+  toggleMcpTool: (id: LabToolId) => Promise<void>;
+  setGroupTools: (group: ToolGroupKind, tools: readonly LabToolId[]) => Promise<void>;
   applyPreset: (preset: ToolPresetKind) => Promise<void>;
-  setProtocolMode: (mode: InjectionProtocolMode) => void;
   hydrateFromServer: () => Promise<void>;
 }
 
-async function syncToolConfigToServer(
-  nextTools: readonly LabToolId[],
-  protocolMode: InjectionProtocolMode,
+async function syncDualConfigToServer(
+  nativeTools: readonly LabToolId[],
+  mcpTools: readonly LabToolId[],
   set: (partial: Partial<ToolInjectionStoreState>) => void,
 ): Promise<void> {
   set({ syncing: true });
   const base = await resolveOpsApiBase();
   if (base === null) {
     set({ syncing: false, lastSyncedSource: "offline-sim" });
-    const declaredNames = nextTools.map((id) =>
-      protocolMode === "mcp-stdio" ? `mcp__lab_ops__${id}` : id,
-    );
+    const mcpPrefixed = mcpTools.map((id) => `mcp__lab_ops__${id}`);
+    const mode =
+      mcpTools.length > 0 && nativeTools.length === 0
+        ? "pi-mcp"
+        : nativeTools.length > 0 && mcpTools.length === 0
+          ? "pi-native"
+          : "pi-live";
     useWireTraceStore.getState().pushLocalTrace({
-      mode: "sim-offline",
+      mode: mode === "pi-mcp" || mode === "pi-native" ? "sim-offline" : "sim-offline",
       kind: "injection-change",
       status: "success",
-      title: `动态更新工具注入集合（当前开启 ${nextTools.length}/3 项）`,
+      title: `动态工具配置已更新（原生 FC ${nativeTools.length}/3 · MCP ${mcpTools.length}/3）`,
       toolLabel: "pi.setActiveTools",
-      meta: `${nextTools.length}/3 active`,
-      activeTools: declaredNames,
+      meta: `FC ${nativeTools.length} · MCP ${mcpTools.length}`,
+      activeTools: [...nativeTools, ...mcpPrefixed],
       requestPayload: {
         hook: "before_agent_start",
-        protocolMode,
-        enabledTools: nextTools,
+        nativeTools,
+        mcpTools,
       },
       responsePayload: {
-        activeToolsDeclaredToModel: declaredNames,
+        nativeToolNames: nativeTools,
+        mcpToolNames: mcpPrefixed,
       },
     });
     return;
@@ -124,7 +136,7 @@ async function syncToolConfigToServer(
     const res = await fetch(buildOpsUrl(base, "/api/ops/tool-config"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabledTools: nextTools }),
+      body: JSON.stringify({ nativeTools, mcpTools }),
       signal: controller.signal,
     });
     if (res.ok) {
@@ -140,43 +152,68 @@ async function syncToolConfigToServer(
 }
 
 export const useToolInjectionStore = create<ToolInjectionStoreState>((set, get) => ({
-  enabledTools: ["get_lab_health", "query_lab_logs", "run_lab_remediation"],
-  protocolMode: "native-fc",
+  nativeTools: [...ALL_IDS],
+  mcpTools: [],
   syncing: false,
   lastSyncedSource: "offline-sim",
 
-  toggleTool: async (id) => {
-    const current = get().enabledTools;
-    const exists = current.includes(id);
-    const next = exists
+  toggleNativeTool: async (id) => {
+    const current = get().nativeTools;
+    const next = current.includes(id)
       ? current.filter((item) => item !== id)
       : [...current, id];
-    set({ enabledTools: next });
-    await syncToolConfigToServer(next, get().protocolMode, set);
+    set({ nativeTools: next });
+    await syncDualConfigToServer(next, get().mcpTools, set);
+  },
+
+  toggleMcpTool: async (id) => {
+    const current = get().mcpTools;
+    const next = current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current, id];
+    set({ mcpTools: next });
+    await syncDualConfigToServer(get().nativeTools, next, set);
+  },
+
+  setGroupTools: async (group, tools) => {
+    if (group === "native") {
+      set({ nativeTools: tools });
+      await syncDualConfigToServer(tools, get().mcpTools, set);
+    } else {
+      set({ mcpTools: tools });
+      await syncDualConfigToServer(get().nativeTools, tools, set);
+    }
   },
 
   applyPreset: async (preset) => {
-    let next: readonly LabToolId[];
+    let nextNative: readonly LabToolId[];
+    let nextMcp: readonly LabToolId[];
     switch (preset) {
-      case "none":
-        next = [];
+      case "builtin-only":
+        nextNative = [];
+        nextMcp = [];
         break;
-      case "readonly":
-        next = ["get_lab_health", "query_lab_logs"];
+      case "native-only":
+        nextNative = [...ALL_IDS];
+        nextMcp = [];
         break;
-      case "full":
-        next = ["get_lab_health", "query_lab_logs", "run_lab_remediation"];
+      case "mcp-only":
+        nextNative = [];
+        nextMcp = [...ALL_IDS];
+        break;
+      case "both":
+        nextNative = [...ALL_IDS];
+        nextMcp = [...ALL_IDS];
         break;
       default: {
         const exhaustive: never = preset;
-        next = exhaustive;
+        nextNative = exhaustive;
+        nextMcp = [];
       }
     }
-    set({ enabledTools: next });
-    await syncToolConfigToServer(next, get().protocolMode, set);
+    set({ nativeTools: nextNative, mcpTools: nextMcp });
+    await syncDualConfigToServer(nextNative, nextMcp, set);
   },
-
-  setProtocolMode: (protocolMode) => set({ protocolMode }),
 
   hydrateFromServer: async () => {
     const base = await resolveOpsApiBase();
@@ -191,10 +228,21 @@ export const useToolInjectionStore = create<ToolInjectionStoreState>((set, get) 
         signal: controller.signal,
       });
       if (!res.ok) return;
-      const data = (await res.json()) as { readonly enabledTools?: unknown };
-      if (!Array.isArray(data.enabledTools)) return;
-      const valid = data.enabledTools.filter(isLabToolId);
-      set({ enabledTools: valid, lastSyncedSource: "local-bun" });
+      const data = (await res.json()) as {
+        readonly nativeTools?: unknown;
+        readonly mcpTools?: unknown;
+      };
+      const validNative = Array.isArray(data.nativeTools)
+        ? data.nativeTools.filter(isLabToolId)
+        : [...ALL_IDS];
+      const validMcp = Array.isArray(data.mcpTools)
+        ? data.mcpTools.filter(isLabToolId)
+        : [];
+      set({
+        nativeTools: validNative,
+        mcpTools: validMcp,
+        lastSyncedSource: "local-bun",
+      });
     } catch {
       set({ lastSyncedSource: "offline-sim" });
     } finally {

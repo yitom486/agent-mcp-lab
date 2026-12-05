@@ -14,9 +14,14 @@ import {
 export type OpsLogLevel = "info" | "warn" | "error";
 export type FaultKey = "error503" | "slowQuery" | "cacheBloat" | "maintenanceMode";
 export type RemediationAction = "reset_fault" | "clear_cache" | "toggle_maintenance";
-export type LiveAgentMode = "pi-native" | "pi-mcp";
+export type LiveAgentMode = "pi-live" | "pi-native" | "pi-mcp";
 export type LabToolName = "get_lab_health" | "query_lab_logs" | "run_lab_remediation";
 export type RuntimeLabel = "vite-embedded" | "local-bun";
+
+export interface LabToolConfig {
+  readonly nativeTools: readonly LabToolName[];
+  readonly mcpTools: readonly LabToolName[];
+}
 
 export interface OpsLogEntry {
   readonly id: string;
@@ -96,11 +101,12 @@ type TraceStreamMessage =
   | { readonly type: "clear" };
 
 interface RpcSession {
-  readonly mode: LiveAgentMode;
+  readonly mode: "pi-live";
   proc: ChildProcessWithoutNullStreams | null;
   running: boolean;
   seq: number;
   lastPendingToolCall: { id: string; name: string; args: Record<string, unknown> } | null;
+  lastConfirmMode: WireTraceMode;
   readonly pendingConfirms: Map<number, string>;
   readonly subscribers: Set<(event: AgentSseEvent) => void>;
 }
@@ -188,11 +194,23 @@ function isWireTraceKind(value: unknown): value is WireTraceKind {
 }
 
 function isWireTraceMode(value: unknown): value is WireTraceMode {
-  return value === "pi-native" || value === "pi-mcp" || value === "sim-offline";
+  return (
+    value === "pi-live" ||
+    value === "pi-native" ||
+    value === "pi-mcp" ||
+    value === "sim-offline"
+  );
 }
 
 function parseMode(raw: unknown): LiveAgentMode | null {
-  return raw === "pi-native" || raw === "pi-mcp" ? raw : null;
+  return raw === "pi-live" || raw === "pi-native" || raw === "pi-mcp" ? "pi-live" : null;
+}
+
+function classifyToolTraceMode(toolName?: string): WireTraceMode {
+  if (!toolName) return "pi-live";
+  if (toolName.startsWith("mcp__")) return "pi-mcp";
+  if (isLabToolName(toolName)) return "pi-native";
+  return "pi-live";
 }
 
 function extractTextFromResult(result: unknown): string {
@@ -333,46 +351,29 @@ export function createLabOpsController(
     },
   ];
 
-  let enabledTools: LabToolName[] = [
-    "get_lab_health",
-    "query_lab_logs",
-    "run_lab_remediation",
-  ];
+  let toolConfig: LabToolConfig = {
+    nativeTools: ["get_lab_health", "query_lab_logs", "run_lab_remediation"],
+    mcpTools: [],
+  };
 
   let wireTraces: WireTraceRecord[] = [];
   const traceSubscribers = new Set<(msg: TraceStreamMessage) => void>();
 
-  const sessions = new Map<LiveAgentMode, RpcSession>([
-    [
-      "pi-native",
-      {
-        mode: "pi-native",
-        proc: null,
-        running: false,
-        seq: 1,
-        lastPendingToolCall: null,
-        pendingConfirms: new Map(),
-        subscribers: new Set(),
-      },
-    ],
-    [
-      "pi-mcp",
-      {
-        mode: "pi-mcp",
-        proc: null,
-        running: false,
-        seq: 1,
-        lastPendingToolCall: null,
-        pendingConfirms: new Map(),
-        subscribers: new Set(),
-      },
-    ],
-  ]);
+  const unifiedSession: RpcSession = {
+    mode: "pi-live",
+    proc: null,
+    running: false,
+    seq: 1,
+    lastPendingToolCall: null,
+    lastConfirmMode: "pi-live",
+    pendingConfirms: new Map(),
+    subscribers: new Set(),
+  };
 
-  function getSession(mode: LiveAgentMode): RpcSession {
-    const session = sessions.get(mode);
-    if (!session) throw new Error(`Unsupported mode: ${mode}`);
-    return session;
+  const sessions = new Map<"pi-live", RpcSession>([["pi-live", unifiedSession]]);
+
+  function getSession(_mode: LiveAgentMode): RpcSession {
+    return unifiedSession;
   }
 
   function broadcastAgent(session: RpcSession, event: AgentSseEvent): void {
@@ -571,7 +572,7 @@ export function createLabOpsController(
         const text = extractTextFromResult(record.result);
         broadcastAgent(session, { type: "tool_end", toolCallId, toolName, text, isError, durationMs });
         pushWireTrace({
-          mode: session.mode,
+          mode: classifyToolTraceMode(toolName),
           kind: "tool-execution",
           status: isError ? "error" : "success",
           title: `工具执行结果：${toolName}`,
@@ -598,6 +599,8 @@ export function createLabOpsController(
           session.pendingConfirms.set(requestId, uiId);
           const title = typeof record.title === "string" ? record.title : "确认执行操作";
           const message = typeof record.message === "string" ? record.message : "";
+          const gateMode = classifyToolTraceMode(session.lastPendingToolCall?.name);
+          session.lastConfirmMode = gateMode;
           broadcastAgent(session, {
             type: "permission_request",
             requestId,
@@ -612,7 +615,7 @@ export function createLabOpsController(
             ],
           });
           pushWireTrace({
-            mode: session.mode,
+            mode: gateMode,
             kind: "approval-gate",
             status: "running",
             title: `触发人工审批拦截：${session.lastPendingToolCall?.name ?? "tool"}`,
@@ -656,8 +659,13 @@ export function createLabOpsController(
                   : "模型收敛输出最终回复";
             const usage = rec.usage as Record<string, unknown> | undefined;
             const totalTokens = usage && typeof usage.totalTokens === "number" ? usage.totalTokens : undefined;
+            const responseMode: WireTraceMode = toolCallNames.some((n) => n.startsWith("mcp__"))
+              ? "pi-mcp"
+              : toolCallNames.some((n) => isLabToolName(n))
+                ? "pi-native"
+                : "pi-live";
             pushWireTrace({
-              mode: session.mode,
+              mode: responseMode,
               kind: "model-response",
               status: rec.stopReason === "error" ? "error" : "success",
               title: summaryTitle,
@@ -715,35 +723,22 @@ export function createLabOpsController(
       throw new Error("pi CLI binary not found on this machine");
     }
 
-    const args =
-      session.mode === "pi-mcp"
-        ? [
-            "--mode",
-            "rpc",
-            "--no-session",
-            "--no-extensions",
-            "--no-skills",
-            "--no-prompt-templates",
-            "--no-themes",
-            "--no-context-files",
-            "-e",
-            "builtin:mcp",
-            "-e",
-            extMcpPath,
-          ]
-        : [
-            "--mode",
-            "rpc",
-            "--no-session",
-            "--no-extensions",
-            "--no-skills",
-            "--no-prompt-templates",
-            "--no-themes",
-            "--no-context-files",
-            "--no-mcp",
-            "-e",
-            extNativePath,
-          ];
+    const args = [
+      "--mode",
+      "rpc",
+      "--no-session",
+      "--no-extensions",
+      "--no-skills",
+      "--no-prompt-templates",
+      "--no-themes",
+      "--no-context-files",
+      "-e",
+      "builtin:mcp",
+      "-e",
+      extNativePath,
+      "-e",
+      extMcpPath,
+    ];
 
     const proc = spawn(piInfo.piPath, args, {
       cwd: path.resolve(currentDir, ".."),
@@ -871,36 +866,68 @@ export function createLabOpsController(
       }
 
       if (req.method === "GET" && pathname === "/api/ops/tool-config") {
-        sendNodeJson(res, { enabledTools });
+        sendNodeJson(res, toolConfig);
         return true;
       }
 
       if (req.method === "POST" && pathname === "/api/ops/tool-config") {
         const body = await readNodeJsonBody(req);
-        const rawTools = body?.enabledTools;
-        if (!Array.isArray(rawTools) || !rawTools.every(isLabToolName)) {
-          sendNodeJson(res, { error: "Invalid enabledTools payload" }, 400);
+        if (!body) {
+          sendNodeJson(res, { error: "Invalid tool-config payload" }, 400);
           return true;
         }
-        enabledTools = Array.from(new Set(rawTools));
+        let nextNative: LabToolName[] = [...toolConfig.nativeTools];
+        let nextMcp: LabToolName[] = [...toolConfig.mcpTools];
+
+        if ("nativeTools" in body) {
+          if (!Array.isArray(body.nativeTools) || !body.nativeTools.every(isLabToolName)) {
+            sendNodeJson(res, { error: "Invalid nativeTools payload" }, 400);
+            return true;
+          }
+          nextNative = Array.from(new Set(body.nativeTools));
+        } else if ("enabledTools" in body) {
+          if (!Array.isArray(body.enabledTools) || !body.enabledTools.every(isLabToolName)) {
+            sendNodeJson(res, { error: "Invalid enabledTools payload" }, 400);
+            return true;
+          }
+          nextNative = Array.from(new Set(body.enabledTools));
+        }
+
+        if ("mcpTools" in body) {
+          if (!Array.isArray(body.mcpTools) || !body.mcpTools.every(isLabToolName)) {
+            sendNodeJson(res, { error: "Invalid mcpTools payload" }, 400);
+            return true;
+          }
+          nextMcp = Array.from(new Set(body.mcpTools));
+        }
+
+        toolConfig = { nativeTools: nextNative, mcpTools: nextMcp };
+        const mcpPrefixed = nextMcp.map((n) => `mcp__lab_ops__${n}`);
+        const traceMode: WireTraceMode =
+          nextMcp.length > 0 && nextNative.length === 0
+            ? "pi-mcp"
+            : nextNative.length > 0 && nextMcp.length === 0
+              ? "pi-native"
+              : "pi-live";
         pushWireTrace({
-          mode: "pi-native",
+          mode: traceMode,
           kind: "injection-change",
           status: "success",
-          title: `动态更新工具注入集合（当前开启 ${enabledTools.length}/3 项）`,
+          title: `动态工具配置已更新（原生 FC ${nextNative.length}/3 · MCP ${nextMcp.length}/3）`,
           toolLabel: "pi.setActiveTools",
-          meta: `${enabledTools.length}/3 active`,
-          activeTools: enabledTools,
+          meta: `FC ${nextNative.length} · MCP ${nextMcp.length}`,
+          activeTools: [...nextNative, ...mcpPrefixed],
           requestPayload: {
             endpoint: "POST /api/ops/tool-config",
-            enabledTools,
+            nativeTools: nextNative,
+            mcpTools: nextMcp,
           },
           responsePayload: {
-            nativeToolNames: enabledTools,
-            mcpToolNames: enabledTools.map((n) => `mcp__lab_ops__${n}`),
+            nativeToolNames: nextNative,
+            mcpToolNames: mcpPrefixed,
           },
         });
-        sendNodeJson(res, { enabledTools });
+        sendNodeJson(res, toolConfig);
         return true;
       }
 
@@ -996,7 +1023,7 @@ export function createLabOpsController(
       }
 
       if (req.method === "GET" && pathname === "/api/agent/events") {
-        const mode = parseMode(url.searchParams.get("mode") ?? "pi-native");
+        const mode = parseMode(url.searchParams.get("mode") ?? "pi-live");
         if (!mode) {
           sendNodeJson(res, { error: "Invalid mode" }, 400);
           return true;
@@ -1123,7 +1150,7 @@ export function createLabOpsController(
           });
         }
         pushWireTrace({
-          mode: session.mode,
+          mode: session.lastConfirmMode,
           kind: "approval-gate",
           status: optionId === "allow" ? "success" : "error",
           title: optionId === "allow" ? "人工审批已放行执行" : "人工审批已拦截 (block: true)",

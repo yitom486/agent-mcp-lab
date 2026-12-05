@@ -114,7 +114,7 @@ export function LabChatSurface() {
   }, [hydrateFromServer]);
 
   const activeRuntimeId = chatState.modelConfig.runtimeId;
-  const isLiveMode = activeRuntimeId === "pi-native" || activeRuntimeId === "pi-mcp";
+  const isLiveMode = activeRuntimeId === "pi-live";
   const has503 = snapshot.activeFaults.error503;
   const messages = activeThread?.feed.messages ?? [];
   const prompting = messages.some(
@@ -315,7 +315,7 @@ export function LabChatSurface() {
                       const nextId = event.target.value;
                       actions.selectRuntime(nextId);
                       handleChatRuntimeChanged(nextId);
-                      if (nextId === "pi-native" || nextId === "pi-mcp") {
+                      if (nextId === "pi-live") {
                         void refreshAgentBackendStatus();
                       }
                     }}

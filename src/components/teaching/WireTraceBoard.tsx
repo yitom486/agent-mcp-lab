@@ -24,8 +24,9 @@ const KIND_LABELS: Record<WireTraceKind, string> = {
 };
 
 const MODE_LABELS: Record<WireTraceRecord["mode"], string> = {
-  "pi-native": "pi 原生",
-  "pi-mcp": "pi MCP",
+  "pi-live": "pi 实时",
+  "pi-native": "原生 FC",
+  "pi-mcp": "MCP 协议",
   "sim-offline": "离线模拟",
 };
 
@@ -47,7 +48,7 @@ function TraceRecordRow({ record }: { readonly record: WireTraceRecord }) {
   const resJson = hasRes ? formatJson(record.responsePayload) : "";
 
   return (
-    <div className="rounded-lg border border-border bg-background px-3 py-1.5">
+    <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background px-2.5 py-1.5">
       <ToolResult
         tool={`${MODE_LABELS[record.mode]} · ${record.toolLabel}`}
         title={
@@ -85,22 +86,24 @@ function TraceRecordRow({ record }: { readonly record: WireTraceRecord }) {
                 模型原文 / 返回回复 (JSON)
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="request" className="mt-0">
+            <TabsContent value="request" className="mt-0 min-w-0">
               <CodeBlock
                 code={reqJson}
                 language="json"
                 filename="sanitized-request.json"
                 showLineNumbers
+                wrap
                 maxHeight={260}
                 labels={{ writing: "采样中", ready: "已脱敏 JSON" }}
               />
             </TabsContent>
-            <TabsContent value="response" className="mt-0">
+            <TabsContent value="response" className="mt-0 min-w-0">
               <CodeBlock
                 code={resJson}
                 language="json"
                 filename="sanitized-response.json"
                 showLineNumbers
+                wrap
                 maxHeight={260}
                 labels={{ writing: "采样中", ready: "已脱敏 JSON" }}
               />
@@ -112,6 +115,7 @@ function TraceRecordRow({ record }: { readonly record: WireTraceRecord }) {
             language="json"
             filename={hasReq ? "sanitized-request.json" : "sanitized-response.json"}
             showLineNumbers
+            wrap
             maxHeight={280}
             labels={{ writing: "采样中", ready: "已脱敏 JSON" }}
           />
@@ -142,7 +146,7 @@ export function WireTraceBoard({
     filter === "all" ? traces : traces.filter((t) => t.kind === filter);
 
   return (
-    <Card size="compact" variant="outlined" className={className}>
+    <Card size="compact" variant="outlined" className={cn("min-w-0 overflow-hidden", className)}>
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
@@ -182,32 +186,29 @@ export function WireTraceBoard({
           </div>
         </div>
 
-        <div className="pt-2 overflow-x-auto">
-          <Tabs<TraceFilter> value={filter} onValueChange={setFilter} variant="pill">
-            <TabsList className="border border-border bg-muted/60">
-              <TabsTrigger value="all" className="px-2 py-1 text-[11px]">
-                全部
-              </TabsTrigger>
-              <TabsTrigger value="injection-change" className="px-2 py-1 text-[11px]">
-                注入变更
-              </TabsTrigger>
-              <TabsTrigger value="provider-request" className="px-2 py-1 text-[11px]">
-                发给模型
-              </TabsTrigger>
-              <TabsTrigger value="model-response" className="px-2 py-1 text-[11px]">
-                模型原文
-              </TabsTrigger>
-              <TabsTrigger value="tool-execution" className="px-2 py-1 text-[11px]">
-                工具执行
-              </TabsTrigger>
-              <TabsTrigger value="mcp-jsonrpc" className="px-2 py-1 text-[11px]">
-                MCP 协议
-              </TabsTrigger>
-              <TabsTrigger value="approval-gate" className="px-2 py-1 text-[11px]">
-                人工审批
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+        <div className="pt-2 flex flex-wrap gap-1">
+          {(
+            [
+              ["all", "全部"],
+              ["injection-change", "注入变更"],
+              ["provider-request", "发给模型"],
+              ["model-response", "模型原文"],
+              ["tool-execution", "工具执行"],
+              ["mcp-jsonrpc", "MCP 协议"],
+              ["approval-gate", "人工审批"],
+            ] as const
+          ).map(([id, label]) => (
+            <Button
+              key={id}
+              type="button"
+              size="xs"
+              variant={filter === id ? "default" : "outline"}
+              onClick={() => setFilter(id)}
+              className="h-6 px-2 text-[11px]"
+            >
+              {label}
+            </Button>
+          ))}
         </div>
       </CardHeader>
 

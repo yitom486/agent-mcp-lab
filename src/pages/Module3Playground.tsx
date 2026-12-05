@@ -431,7 +431,7 @@ export function Module3Playground() {
       </TabsContent>
 
       <TabsContent value="live-mcp-injection" className="space-y-4">
-        <DynamicToolInjectionBar defaultProtocol="mcp-stdio" />
+        <DynamicToolInjectionBar highlightGroup="mcp" />
 
         <Card size="compact" variant="outlined">
           <CardHeader className="pb-2">

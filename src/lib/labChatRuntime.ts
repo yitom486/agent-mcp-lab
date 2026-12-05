@@ -11,11 +11,10 @@ import { useOpsSimStore } from "@/stores/useOpsSimStore";
 import { LAB_TOOL_CATALOG, useToolInjectionStore } from "@/stores/useToolInjectionStore";
 import { useWireTraceStore } from "@/stores/useWireTraceStore";
 
-export type LabChatRuntimeId = "pi-native" | "pi-mcp" | "sim-offline";
+export type LabChatRuntimeId = "pi-live" | "sim-offline";
 
 export const LAB_CHAT_RUNTIMES: readonly ChatRuntimeOption[] = [
-  { id: "pi-native", name: "真机 pi（原生扩展）" },
-  { id: "pi-mcp", name: "真机 pi（MCP Server）" },
+  { id: "pi-live", name: "真机 pi（由上方双分类开关控制）" },
   { id: "sim-offline", name: "离线模拟助手" },
 ];
 
@@ -111,7 +110,7 @@ function setAgentStatus(next: AgentBackendStatus): void {
 }
 
 let activeEventSource: EventSource | null = null;
-let activeEventMode: "pi-native" | "pi-mcp" | null = null;
+let activeEventMode: "pi-live" | null = null;
 let offlinePermCounter = 9000;
 let pendingOfflineResolver: ((optionId: string | null) => void) | null = null;
 let autoSwitchedToLive = false;
@@ -139,7 +138,7 @@ function closeEventStream(): void {
 }
 
 function ensureEventStream(
-  mode: "pi-native" | "pi-mcp",
+  mode: "pi-live",
   store: ChatSessionStore,
   base: string,
 ): void {
@@ -267,16 +266,21 @@ async function runOfflineSimulation(
   const prompt = expandSlashCommand(rawText);
   const simStore = useOpsSimStore.getState();
   const snapshot = simStore.getSnapshot();
-  const { enabledTools, protocolMode } = useToolInjectionStore.getState();
+  const { nativeTools, mcpTools } = useToolInjectionStore.getState();
   const pushTrace = useWireTraceStore.getState().pushLocalTrace;
 
-  const formatToolName = (id: "get_lab_health" | "query_lab_logs" | "run_lab_remediation") =>
-    protocolMode === "mcp-stdio" ? `mcp__lab_ops__${id}` : id;
-
-  const declaredCustomPayload = LAB_TOOL_CATALOG.filter((t) =>
-    enabledTools.includes(t.id),
+  const nativePayload = LAB_TOOL_CATALOG.filter((t) =>
+    nativeTools.includes(t.id),
   ).map((t) => ({
-    name: formatToolName(t.id),
+    name: t.nativeName,
+    description: t.summary,
+    parameters: t.parametersSchema,
+  }));
+
+  const mcpPayload = LAB_TOOL_CATALOG.filter((t) =>
+    mcpTools.includes(t.id),
+  ).map((t) => ({
+    name: t.mcpName,
     description: t.summary,
     parameters: t.parametersSchema,
   }));
@@ -288,27 +292,30 @@ async function runOfflineSimulation(
     { name: "write", description: "Write content to file" },
   ];
 
-  const allDeclaredPayload = [...builtinToolsPayload, ...declaredCustomPayload];
+  const allDeclaredPayload = [
+    ...builtinToolsPayload,
+    ...nativePayload,
+    ...mcpPayload,
+  ];
 
   pushTrace({
     mode: "sim-offline",
     kind: "provider-request",
     status: "success",
-    title: `宿主拼装请求发送给模型（内置 4 + 自定义 ${declaredCustomPayload.length} 个工具）`,
+    title: `宿主拼装请求发给模型（内置 4 + 原生 FC ${nativePayload.length} + MCP ${mcpPayload.length}）`,
     toolLabel: "before_provider_request",
     meta: `${allDeclaredPayload.length} tools`,
     activeTools: allDeclaredPayload.map((t) => t.name),
     requestPayload: {
       model: "offline-sim/demo-model",
-      protocolMode,
       tools: allDeclaredPayload,
       recentMessages: [{ role: "user", content: prompt }],
     },
   });
 
-  if (enabledTools.length === 0) {
+  if (nativeTools.length === 0 && mcpTools.length === 0) {
     store.ingestThoughtChunk(
-      "检查上下文：仅包含 pi 原生内置文件工具（read/bash/edit/write），未注入自定义运维工具，无法直接读取网页实时内存态或 503 指标。",
+      "检查上下文：仅包含 pi 原生内置文件工具（read/bash/edit/write），原生与 MCP 自定义运维工具均未注入。",
       threadId,
     );
     await delay(240);
@@ -325,22 +332,28 @@ async function runOfflineSimulation(
         content: [
           {
             type: "text",
-            text: "当前只激活了 pi 内置文件工具（read、bash、edit、write），未注入自定义运维工具，无法直接读取网页实时内存状态或 503 指标。",
+            text: "当前只激活了 pi 内置文件工具（read、bash、edit、write），原生 FC（0/3）和 MCP（0/3）均未注入，无法直接读取网页实时内存状态或 503 指标。",
           },
         ],
       },
     });
     store.ingestTextChunk(
-      "当前仅保留了 `pi` 内置工具（`read`、`bash`、`edit`、`write`），自定义运维工具注入量为 `0/3`。靠文件工具读不到网页内存和 503 实时状态；你可以点亮上方的自定义工具开关再试一次，直观对比动态注入前后变化。",
+      "当前仅保留了 `pi` 内置工具（`read`、`bash`、`edit`、`write`），原生 FC（`0/3`）和 MCP（`0/3`）自定义工具均未注入。你可以点击上方任意预设（例如「原生FC(3+0)」或「MCP(0+3)」）对比注入效果。",
       threadId,
     );
     store.finishTurn(threadId, { settle: true });
     return;
   }
 
-  const hasHealth = enabledTools.includes("get_lab_health");
-  const hasLogs = enabledTools.includes("query_lab_logs");
-  const hasRemediation = enabledTools.includes("run_lab_remediation");
+  const pickChannel = (id: "get_lab_health" | "query_lab_logs" | "run_lab_remediation") => {
+    if (mcpTools.includes(id)) return { via: "mcp" as const, name: `mcp__lab_ops__${id}` };
+    if (nativeTools.includes(id)) return { via: "native" as const, name: id };
+    return null;
+  };
+
+  const healthChan = pickChannel("get_lab_health");
+  const logsChan = pickChannel("query_lab_logs");
+  const remChan = pickChannel("run_lab_remediation");
 
   const hasFault =
     snapshot.activeFaults.error503 ||
@@ -350,13 +363,12 @@ async function runOfflineSimulation(
     prompt.includes("不要执行") || prompt.includes("只查") || prompt.includes("仅查看");
 
   store.ingestThoughtChunk(
-    `当前已注入 ${enabledTools.length}/3 个自定义工具（${declaredCustomPayload.map((t) => t.name).join("、")}），开始按能力范围排查。`,
+    `当前激活原生 FC ${nativePayload.length}/3、MCP ${mcpPayload.length}/3（${[...nativePayload, ...mcpPayload].map((t) => t.name).join("、")}），开始排查。`,
     threadId,
   );
   await delay(200);
 
-  if (hasHealth) {
-    const healthName = formatToolName("get_lab_health");
+  if (healthChan) {
     const healthId = `sim-health-${Date.now()}`;
     const healthPayload = {
       status: snapshot.status,
@@ -369,20 +381,20 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "model-response",
       status: "success",
-      title: `模型返回 1 个 toolCall：${healthName}`,
+      title: `模型返回 1 个 toolCall：${healthChan.name}`,
       toolLabel: "stop=toolUse",
-      meta: "1 toolCall",
+      meta: healthChan.via === "mcp" ? "MCP" : "Native FC",
       responsePayload: {
         stopReason: "toolUse",
-        content: [{ type: "toolCall", id: healthId, name: healthName, arguments: {} }],
+        content: [{ type: "toolCall", id: healthId, name: healthChan.name, arguments: {} }],
       },
     });
 
     store.ingestToolCall(
       {
         toolCallId: healthId,
-        name: healthName,
-        title: `${healthName}()`,
+        name: healthChan.name,
+        title: `${healthChan.name}()`,
         status: "in_progress",
       },
       threadId,
@@ -390,13 +402,13 @@ async function runOfflineSimulation(
     await delay(220);
 
     const healthJson = JSON.stringify(healthPayload, null, 2);
-    if (protocolMode === "mcp-stdio") {
+    if (healthChan.via === "mcp") {
       pushTrace({
         mode: "sim-offline",
         kind: "mcp-jsonrpc",
         status: "success",
         title: "MCP stdio JSON-RPC 2.0：tools/call (get_lab_health)",
-        toolLabel: healthName,
+        toolLabel: healthChan.name,
         meta: "18 ms",
         requestPayload: {
           jsonrpc: "2.0",
@@ -416,18 +428,18 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "tool-execution",
       status: "success",
-      title: `工具执行结果：${healthName}`,
-      toolLabel: healthName,
-      meta: "18 ms",
-      requestPayload: { toolCallId: healthId, toolName: healthName, arguments: {} },
+      title: `工具执行结果：${healthChan.name}`,
+      toolLabel: healthChan.name,
+      meta: healthChan.via === "mcp" ? "MCP 18 ms" : "进程内 4 ms",
+      requestPayload: { toolCallId: healthId, toolName: healthChan.name, arguments: {} },
       responsePayload: { isError: false, result: healthPayload },
     });
 
     store.ingestToolCall(
       {
         toolCallId: healthId,
-        name: healthName,
-        title: `${healthName}()`,
+        name: healthChan.name,
+        title: `${healthChan.name}()`,
         status: "completed",
         contentText: healthJson,
       },
@@ -437,8 +449,7 @@ async function runOfflineSimulation(
 
   const errLogs = snapshot.recentLogs.filter((l) => l.level === "error" || l.level === "warn");
 
-  if (hasLogs) {
-    const logsName = formatToolName("query_lab_logs");
+  if (logsChan) {
     const logsId = `sim-logs-${Date.now()}`;
     const logArgs = { level: "error", limit: 5 };
 
@@ -446,20 +457,20 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "model-response",
       status: "success",
-      title: `模型返回 1 个 toolCall：${logsName}`,
+      title: `模型返回 1 个 toolCall：${logsChan.name}`,
       toolLabel: "stop=toolUse",
-      meta: "1 toolCall",
+      meta: logsChan.via === "mcp" ? "MCP" : "Native FC",
       responsePayload: {
         stopReason: "toolUse",
-        content: [{ type: "toolCall", id: logsId, name: logsName, arguments: logArgs }],
+        content: [{ type: "toolCall", id: logsId, name: logsChan.name, arguments: logArgs }],
       },
     });
 
     store.ingestToolCall(
       {
         toolCallId: logsId,
-        name: logsName,
-        title: `${logsName}({"level":"error","limit":5})`,
+        name: logsChan.name,
+        title: `${logsChan.name}({"level":"error","limit":5})`,
         status: "in_progress",
       },
       threadId,
@@ -467,13 +478,13 @@ async function runOfflineSimulation(
     await delay(220);
 
     const logsJson = JSON.stringify(errLogs.slice(0, 5), null, 2);
-    if (protocolMode === "mcp-stdio") {
+    if (logsChan.via === "mcp") {
       pushTrace({
         mode: "sim-offline",
         kind: "mcp-jsonrpc",
         status: "success",
         title: "MCP stdio JSON-RPC 2.0：tools/call (query_lab_logs)",
-        toolLabel: logsName,
+        toolLabel: logsChan.name,
         meta: "21 ms",
         requestPayload: {
           jsonrpc: "2.0",
@@ -493,18 +504,18 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "tool-execution",
       status: "success",
-      title: `工具执行结果：${logsName}`,
-      toolLabel: logsName,
-      meta: "21 ms",
-      requestPayload: { toolCallId: logsId, toolName: logsName, arguments: logArgs },
+      title: `工具执行结果：${logsChan.name}`,
+      toolLabel: logsChan.name,
+      meta: logsChan.via === "mcp" ? "MCP 21 ms" : "进程内 5 ms",
+      requestPayload: { toolCallId: logsId, toolName: logsChan.name, arguments: logArgs },
       responsePayload: { isError: false, rows: errLogs.slice(0, 5) },
     });
 
     store.ingestToolCall(
       {
         toolCallId: logsId,
-        name: logsName,
-        title: `${logsName}({"level":"error","limit":5})`,
+        name: logsChan.name,
+        title: `${logsChan.name}({"level":"error","limit":5})`,
         status: "completed",
         contentText: logsJson,
       },
@@ -513,9 +524,9 @@ async function runOfflineSimulation(
   }
 
   if (!hasFault) {
-    const replyText = hasHealth
-      ? `巡检完成：当前站点状态为 \`${snapshot.status}\`（P95 延迟 ${snapshot.p95LatencyMs} ms，5xx 错误率 ${snapshot.errorRatePercent}%），未检测到故障。`
-      : `已调用 \`query_lab_logs\` 检查最近 ${errLogs.length} 条日志（当前未注入 \`get_lab_health\`）。如需完整修复闭环，请打开故障开关与全部工具注入。`;
+    const replyText = healthChan
+      ? `巡检完成（走 ${healthChan.via === "mcp" ? "MCP Server" : "原生 Function Calling"} 通道）：当前站点状态为 \`${snapshot.status}\`（P95 延迟 ${snapshot.p95LatencyMs} ms，5xx 错误率 ${snapshot.errorRatePercent}%），未检测到故障。`
+      : `已检查最近 ${errLogs.length} 条日志（当前未注入 \`get_lab_health\`）。如需完整修复闭环，请点开「注入 503」与对应工具开关。`;
     pushTrace({
       mode: "sim-offline",
       kind: "model-response",
@@ -549,14 +560,13 @@ async function runOfflineSimulation(
     return;
   }
 
-  if (!hasRemediation) {
-    const remMissingName = formatToolName("run_lab_remediation");
-    const replyText = `已定位到当前站点处于 \`${snapshot.status}\`（5xx 错误率 ${snapshot.errorRatePercent}%），但当前动态注入列表中未启用 \`${remMissingName}\`，因此模型仅有诊断权限、无法发起恢复动作。请点亮「${remMissingName}」开关后重试。`;
+  if (!remChan) {
+    const replyText = `已定位到当前站点处于 \`${snapshot.status}\`（5xx 错误率 ${snapshot.errorRatePercent}%），但原生与 MCP 渠道均未注入 \`run_lab_remediation\`，因此仅有只读权限、无法发起恢复。请点亮任意渠道的恢复工具开关后重试。`;
     pushTrace({
       mode: "sim-offline",
       kind: "model-response",
       status: "success",
-      title: `模型发现异常但缺少 ${remMissingName} 注入`,
+      title: "模型发现异常但缺少 run_lab_remediation 注入",
       toolLabel: "stop=stop",
       meta: "read-only limit",
       responsePayload: { stopReason: "stop", content: [{ type: "text", text: replyText }] },
@@ -566,7 +576,6 @@ async function runOfflineSimulation(
     return;
   }
 
-  const remName = formatToolName("run_lab_remediation");
   const remId = `sim-rem-${Date.now()}`;
   const reason = snapshot.activeFaults.error503
     ? "Detected 503 outage on /api/lab/trace"
@@ -579,20 +588,20 @@ async function runOfflineSimulation(
     mode: "sim-offline",
     kind: "model-response",
     status: "success",
-    title: `模型返回 1 个 toolCall：${remName}`,
+    title: `模型返回 1 个 toolCall：${remChan.name}`,
     toolLabel: "stop=toolUse",
-    meta: "1 toolCall",
+    meta: remChan.via === "mcp" ? "MCP" : "Native FC",
     responsePayload: {
       stopReason: "toolUse",
-      content: [{ type: "toolCall", id: remId, name: remName, arguments: remArgs }],
+      content: [{ type: "toolCall", id: remId, name: remChan.name, arguments: remArgs }],
     },
   });
 
   store.ingestToolCall(
     {
       toolCallId: remId,
-      name: remName,
-      title: `${remName}({"action":"reset_fault"})`,
+      name: remChan.name,
+      title: `${remChan.name}({"action":"reset_fault"})`,
       status: "pending",
     },
     threadId,
@@ -602,12 +611,12 @@ async function runOfflineSimulation(
     mode: "sim-offline",
     kind: "approval-gate",
     status: "running",
-    title: `触发人工审批拦截：${remName}`,
+    title: `触发人工审批拦截：${remChan.name}`,
     toolLabel: "pi.on('tool_call')",
     meta: "awaiting confirm",
     requestPayload: {
       hook: "tool_call",
-      toolName: remName,
+      toolName: remChan.name,
       arguments: remArgs,
     },
   });
@@ -619,12 +628,12 @@ async function runOfflineSimulation(
       {
         requestId,
         toolCallId: remId,
-        summary: `确认执行教学网站恢复动作？\ntool=${remName} | action=reset_fault | reason=${reason}`,
+        summary: `确认执行教学网站恢复动作？\ntool=${remChan.name} | action=reset_fault | reason=${reason}`,
         options: [
           { optionId: "allow", name: "允许执行", kind: "allow_once" },
           { optionId: "deny", name: "拒绝拦截", kind: "reject_once" },
         ],
-        toolCall: { name: remName, input: remArgs },
+        toolCall: { name: remChan.name, input: remArgs },
       },
       threadId,
     );
@@ -648,13 +657,13 @@ async function runOfflineSimulation(
 
   if (decision === "allow") {
     const resultText = useOpsSimStore.getState().applyRemediation("reset_fault", reason);
-    if (protocolMode === "mcp-stdio") {
+    if (remChan.via === "mcp") {
       pushTrace({
         mode: "sim-offline",
         kind: "mcp-jsonrpc",
         status: "success",
         title: "MCP stdio JSON-RPC 2.0：tools/call (run_lab_remediation)",
-        toolLabel: remName,
+        toolLabel: remChan.name,
         meta: "14 ms",
         requestPayload: {
           jsonrpc: "2.0",
@@ -674,24 +683,24 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "tool-execution",
       status: "success",
-      title: `工具执行结果：${remName}`,
-      toolLabel: remName,
-      meta: "14 ms",
-      requestPayload: { toolCallId: remId, toolName: remName, arguments: remArgs },
+      title: `工具执行结果：${remChan.name}`,
+      toolLabel: remChan.name,
+      meta: remChan.via === "mcp" ? "MCP 14 ms" : "进程内 4 ms",
+      requestPayload: { toolCallId: remId, toolName: remChan.name, arguments: remArgs },
       responsePayload: { isError: false, text: resultText },
     });
 
     store.ingestToolCall(
       {
         toolCallId: remId,
-        name: remName,
+        name: remChan.name,
         status: "completed",
         contentText: resultText,
       },
       threadId,
     );
     onOpsStateChanged();
-    const replyText = `已通过审批并执行 \`reset_fault\`：${resultText} 请看页面右上角与监控面板，站点已恢复绿色健康态。`;
+    const replyText = `已通过审批并经 ${remChan.via === "mcp" ? "MCP 通道" : "原生 FC 通道"} 执行 \`${remChan.name}\`：${resultText} 站点已恢复绿色健康态。`;
     pushTrace({
       mode: "sim-offline",
       kind: "model-response",
@@ -707,22 +716,22 @@ async function runOfflineSimulation(
       mode: "sim-offline",
       kind: "tool-execution",
       status: "error",
-      title: `工具被门禁拦截：${remName}`,
-      toolLabel: remName,
+      title: `工具被门禁拦截：${remChan.name}`,
+      toolLabel: remChan.name,
       meta: "blocked",
-      requestPayload: { toolCallId: remId, toolName: remName, arguments: remArgs },
+      requestPayload: { toolCallId: remId, toolName: remChan.name, arguments: remArgs },
       responsePayload: { isError: true, error: "Operator denied remediation action" },
     });
     store.ingestToolCall(
       {
         toolCallId: remId,
-        name: remName,
+        name: remChan.name,
         status: "failed",
         contentText: "Blocked: Operator denied remediation action",
       },
       threadId,
     );
-    const replyText = `操作员已拒绝执行 \`${remName}\`，教学网站保持当前故障状态未改动。`;
+    const replyText = `操作员已拒绝执行 \`${remChan.name}\`，教学网站保持当前故障状态未改动。`;
     pushTrace({
       mode: "sim-offline",
       kind: "model-response",
@@ -875,9 +884,8 @@ export async function refreshAgentBackendStatus(): Promise<AgentBackendStatus> {
       const state = labChatStore.getState();
       const active = state.threads.find((t) => t.id === state.activeThreadId);
       if (!active || active.feed.messages.length === 0) {
-        labChatStore.selectRuntime("pi-native");
-        useToolInjectionStore.getState().setProtocolMode("native-fc");
-        ensureEventStream("pi-native", labChatStore, base);
+        labChatStore.selectRuntime("pi-live");
+        ensureEventStream("pi-live", labChatStore, base);
       }
     }
     return next;
@@ -904,7 +912,7 @@ export async function resetActiveLabChat(): Promise<void> {
     pendingOfflineResolver = null;
   }
   labChatStore.clearActiveThread();
-  if (runtimeId === "pi-native" || runtimeId === "pi-mcp") {
+  if (runtimeId === "pi-live") {
     const base = getCachedOpsApiBase();
     if (base === null) return;
     try {
@@ -920,13 +928,10 @@ export async function resetActiveLabChat(): Promise<void> {
 }
 
 export function handleChatRuntimeChanged(runtimeId: string): void {
-  if (runtimeId === "pi-native" || runtimeId === "pi-mcp") {
-    useToolInjectionStore
-      .getState()
-      .setProtocolMode(runtimeId === "pi-mcp" ? "mcp-stdio" : "native-fc");
+  if (runtimeId === "pi-live") {
     void resolveOpsApiBase().then((base) => {
       if (base !== null) {
-        ensureEventStream(runtimeId, labChatStore, base);
+        ensureEventStream("pi-live", labChatStore, base);
       }
     });
   } else {

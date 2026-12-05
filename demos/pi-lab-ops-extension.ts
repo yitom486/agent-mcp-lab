@@ -13,15 +13,15 @@ async function fetchJsonText(url: string, init?: RequestInit): Promise<{ ok: boo
   return { ok: res.ok, text };
 }
 
-async function fetchEnabledTools(): Promise<string[]> {
+async function fetchNativeTools(): Promise<string[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 300);
   try {
     const res = await fetch(`${BASE_URL}/api/ops/tool-config`, { signal: controller.signal });
     if (!res.ok) return [...ALL_NATIVE_TOOLS];
-    const data = (await res.json()) as { readonly enabledTools?: unknown };
-    if (!Array.isArray(data.enabledTools)) return [...ALL_NATIVE_TOOLS];
-    return data.enabledTools.filter(
+    const data = (await res.json()) as { readonly nativeTools?: unknown };
+    if (!Array.isArray(data.nativeTools)) return [...ALL_NATIVE_TOOLS];
+    return data.nativeTools.filter(
       (item): item is string =>
         item === "get_lab_health" || item === "query_lab_logs" || item === "run_lab_remediation",
     );
@@ -124,9 +124,9 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", async () => {
-    const enabledCustom = await fetchEnabledTools();
+    const enabledNative = await fetchNativeTools();
     const baseActive = pi.getActiveTools().filter((name) => !OWN_TOOL_SET.has(name));
-    pi.setActiveTools([...baseActive, ...enabledCustom]);
+    pi.setActiveTools([...baseActive, ...enabledNative]);
     return undefined;
   });
 
@@ -145,11 +145,21 @@ export default function (pi: ExtensionAPI) {
       })
       .filter((name): name is string => Boolean(name));
 
+    const nativeCount = activeNames.filter((n) => OWN_TOOL_SET.has(n)).length;
+    const mcpCount = activeNames.filter((n) => n.startsWith("mcp__lab_ops__")).length;
+    const builtinCount = Math.max(0, activeNames.length - nativeCount - mcpCount);
+    const traceMode =
+      mcpCount > 0 && nativeCount === 0
+        ? "pi-mcp"
+        : nativeCount > 0 && mcpCount === 0
+          ? "pi-native"
+          : "pi-live";
+
     postWireTrace({
-      mode: "pi-native",
+      mode: traceMode,
       kind: "provider-request",
       status: "success",
-      title: `宿主拼装请求发送给模型（声明 ${activeNames.length} 个工具）`,
+      title: `宿主拼装请求发给模型（内置 ${builtinCount} + 原生 FC ${nativeCount} + MCP ${mcpCount}）`,
       toolLabel: "before_provider_request",
       meta: `${activeNames.length} tools`,
       activeTools: activeNames,

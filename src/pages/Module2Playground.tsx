@@ -320,7 +320,7 @@ export function Module2Playground() {
       </div>
     </div>
 
-      <DynamicToolInjectionBar defaultProtocol="native-fc" />
+      <DynamicToolInjectionBar highlightGroup="native" />
 
       <Card size="compact" variant="outlined">
         <CardHeader className="pb-2">
