@@ -1,0 +1,236 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "streamdown/styles.css";
+@import "katex/dist/katex.min.css";
+@import "@yitom/chat/styles.css";
+
+@source "../../node_modules/@yitom/chat-ui/dist";
+@source "../../node_modules/@yitom/chat-session/dist";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --color-border-strong: var(--border-strong);
+  --color-neon: var(--neon);
+  --animate-marquee: marquee 30s linear infinite;
+  --animate-marquee-vertical: marquee-vertical 30s linear infinite;
+  --animate-shimmer: shimmer 2.5s linear infinite;
+  --color-glass-thin-bg: var(--glass-thin-bg);
+  --color-glass-strong-bg: var(--glass-strong-bg);
+  --color-glass-border: var(--glass-border);
+  --color-glass-bg: var(--glass-bg);
+  @keyframes marquee {
+  from {
+    transform: translateX(0);
+    }
+  to {
+    transform: translateX(calc(-100% - var(--gap, 1rem)));
+    }
+  }
+  @keyframes marquee-vertical {
+  from {
+    transform: translateY(0);
+    }
+  to {
+    transform: translateY(calc(-100% - var(--gap, 1rem)));
+    }
+  }
+  @keyframes shimmer {
+  from {
+    background-position: 200% 0;
+    }
+  to {
+    background-position: -200% 0;
+    }
+  }
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #f6f4ee;
+  --foreground: #1f1e1b;
+  --card: #ffffff;
+  --card-foreground: #1f1e1b;
+  --popover: #f0ede4;
+  --popover-foreground: #1f1e1b;
+  --primary: #244638;
+  --primary-foreground: #ffffff;
+  --secondary: #edeae2;
+  --secondary-foreground: #1f1e1b;
+  --muted: #edeae2;
+  --muted-foreground: #6b675f;
+  --accent: rgba(36, 70, 56, 0.08);
+  --accent-foreground: #244638;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: rgba(31, 30, 27, 0.11);
+  --input: rgba(31, 30, 27, 0.12);
+  --ring: #244638;
+  --sidebar: #edeae2;
+  --sidebar-foreground: #1f1e1b;
+  --sidebar-border: rgba(31, 30, 27, 0.09);
+  --success: #1f6b43;
+  --warning: #9a5b13;
+  --info: #1d5d8c;
+
+  color-scheme: light;
+
+  --border-strong: oklch(15% 0 0 / 0.12);
+
+  --neon: oklch(80% 0.22 145);
+
+  --glass-bg: oklch(99% 0 0 / 0.55);
+
+  --glass-border: oklch(15% 0 0 / 0.08);
+
+  --glass-strong-bg: rgb(255 255 255 / 0.7);
+
+  --glass-thin-bg: rgb(255 255 255 / 0.45);
+}
+
+.dark {
+  --background: #1a1b1e;
+  --foreground: #ece9e2;
+  --card: #23252a;
+  --card-foreground: #ece9e2;
+  --popover: #2a2c32;
+  --popover-foreground: #ece9e2;
+  --primary: #5ea387;
+  --primary-foreground: #111614;
+  --secondary: #2a2c32;
+  --secondary-foreground: #ece9e2;
+  --muted: #26282e;
+  --muted-foreground: #9f9c94;
+  --accent: rgba(94, 163, 135, 0.16);
+  --accent-foreground: #ece9e2;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: #5ea387;
+  --sidebar: #202226;
+  --sidebar-foreground: #ece9e2;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --success: #5ebd8a;
+  --warning: #eab354;
+  --info: #78b6e6;
+
+  color-scheme: dark;
+
+  --border-strong: rgb(255 255 255 / 0.1);
+
+  --neon: oklch(80% 0.22 145);
+
+  --glass-bg: rgb(28 28 28 / 0.55);
+
+  --glass-border: rgb(255 255 255 / 0.08);
+
+  --glass-strong-bg: rgb(28 28 28 / 0.6);
+
+  --glass-thin-bg: rgb(21 21 21 / 0.45);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    min-height: 100vh;
+    font-family:
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      sans-serif;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+@utility scrollbar-hide {
+  &::-webkit-scrollbar {
+    display: none;
+  }
+    scrollbar-width: none;
+}
+
+@utility mask-radial-fade {
+    mask-image: radial-gradient(ellipse at center, black 40%, transparent 75%);
+}
+
+@utility mask-b-fade {
+    mask-image: linear-gradient(to bottom, black 60%, transparent);
+}
+
+@utility glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px -24px rgb(0 0 0 / 0.45);
+}
+
+@utility glass-strong {
+    background: var(--glass-strong-bg);
+    backdrop-filter: blur(16px);
+}
+
+@utility glass-thin {
+    background: var(--glass-thin-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+}
+
+@utility press {
+    transition: transform 120ms var(--ease-out);
+  &:active {
+    transform: scale(0.97);
+  }
+}
