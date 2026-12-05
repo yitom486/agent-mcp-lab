@@ -212,7 +212,7 @@ export function WorkbenchShell() {
                   key={`${anchor.repo}-${anchor.path}`}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
                     <Badge variant="outline" className="font-mono text-[10px]">
                       {anchor.repo}
                     </Badge>
@@ -365,7 +365,7 @@ export function WorkbenchShell() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
               <Tabs<PerspectiveFilter>
                 value={perspective}
                 onValueChange={setPerspective}
@@ -501,7 +501,7 @@ export function WorkbenchShell() {
 
                 <Card size="compact" variant="outlined">
                   <CardHeader className="pb-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
                       <BookOpen className="size-4 text-primary" />
                       <CardTitle className="text-base">一、背景与来龙去脉（新人直读版）</CardTitle>
                     </div>
@@ -691,7 +691,7 @@ export function WorkbenchShell() {
         </AnimatedSidebarInset>
 
         {chatDrawerOpen && chatDockMode === "docked" ? (
-          <aside className="hidden lg:flex h-svh sticky top-0 w-[370px] xl:w-[410px] 2xl:w-[460px] max-w-[42vw] min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background z-20">
+          <aside className="hidden lg:flex h-svh sticky top-0 w-[350px] xl:w-[400px] 2xl:w-[450px] max-w-[42vw] min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background z-20">
             <LabChatSurface />
           </aside>
         ) : null}

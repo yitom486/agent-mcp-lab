@@ -533,15 +533,16 @@ if (toolCalls.length > 0) {
       "命名空间（pi 侧 mcp__<server>__<tool>）与任务作用域隔离（montree 拆出主聊天 / 目录制作 / 翻译 3 套工具包）能从源头避免工具大杂烩。",
     ],
     trySteps: [
-      "先在 Tab 1 左右对照「18 行手搓裸 JSON-RPC」与「12 行官方 MCP SDK」，彻底看穿 MCP 底层没魔法。",
+      "先在 Tab 1 左右对照「18 行手搓裸 JSON-RPC」与「10 行官方 MCP SDK」，彻底看穿 MCP 底层没魔法。",
       "切到 Tab 2 演进时间轴，选中「旧版 HTTP+SSE」后分别打开「模拟 60s 网关断连」与「扩到 2 副本无粘性负载均衡」，看它如何当场 404 撞墙。",
-      "切到 Tab 3，故意把 mcp.json 改成 type: \"sse\" 或起两个碰撞名 my-db / my_db，并切几个剧本单步播放 JSON-RPC 往返。",
+      "切到 Tab 3「命名空间新手演练台」，先看未开命名空间时 GitHub 与 GitLab 同名 create_issue 如何静默覆盖，再一键开启 mcp__<server>__<tool> 并切换 3 个任务场景卡片。",
+      "切到 Tab 4 故意把 mcp.json 改成 type: \"sse\" 或起两个碰撞名 my-db / my_db，并单步回放 JSON-RPC 报文；最后到 Tab 5 用真机测试 MCP 动态注入。",
     ],
     nextBridge:
       "现在跨宿主接入通了，问题也跟着来了：当用户一口气连上 5 个第三方 MCP Server，几十个工具描述一股脑塞进模型上下文时，Token 费用和准确率当场爆炸——下一关看行业如何反叛与自救。",
     focusPerspectives: ["pi", "montree"],
-    playgroundTitle: "裸 RPC vs SDK 对照 + 传输撞墙模拟 + 配置/管道/JSON-RPC 实验室",
-    playgroundHint: "三个标签页层层推进：先祛魅协议本质，再测试传输演进撞墙，最后动手校验配置与回放报文。",
+    playgroundTitle: "裸 RPC vs SDK + 传输撞墙 + 新手命名空间演练 + 实机 MCP",
+    playgroundHint: "五个标签页层层推进：先祛魅协议、测试传输撞墙，再专门演练双层命名空间隔离，最后校验配置与实机联调。",
     sourceAnchors: [
       {
         repo: "pi",
@@ -668,12 +669,13 @@ if (toolCalls.length > 0) {
       "在 Tab 1 依次点击「全量混装 (38 项 / 50.5 KB)」->「主聊天阅读 + Code Mode (10 项 / 20.5 KB)」->「目录副会话 (4 项 / 2.7 KB)」，看卡片如何在分区间动态分流。",
       "留意为什么 montree_present、montree_propose_mark 等 UI 身份工具坚持留在顶层，没有被收进沙箱。",
       "切到 Tab 2，把「挂载 Server 数」和「多步排障轮次」滑块往右拉，观察 direct 模式如何呈指数抬升 Token，而 codemode 稳住曲线并亮起 KV Cache 绿灯。",
+      "切到 Tab 3 逐帧播放「传统 4 轮平铺 MCP vs Code Mode 沙箱脚本」对照，开启「模拟高危写工具」验证 WASI 桥如何经 NestedToolRunner 回到人工审批，并在底部宿主伪代码点击行高亮讲解。",
     ],
     nextBridge:
       "工具包隔离了、代码沙箱跑起来了，但安全问题来了：既然脚本能在沙箱里一次连调好几个工具，怎么防止模型趁机绕过审批直接删数据？下一关看最后一道防线。",
     focusPerspectives: ["pi", "montree"],
-    playgroundTitle: "montree 38 工具活体分流器 + Skills+CLI vs Code Mode 重算仪",
-    playgroundHint: "动态切换作用域/文档档位，或拖动滑块实时重算 Token 曲线与 KV Cache 状态。",
+    playgroundTitle: "montree 38 工具活体分流器 + Token 重算仪 + Code Mode 原理与伪代码",
+    playgroundHint: "先分流作用域与档位、再重算多轮 Token 曲线，最后在 Tab 3 逐帧对照脚本沙箱与宿主伪代码。",
     sourceAnchors: [
       {
         repo: "montree",

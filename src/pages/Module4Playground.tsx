@@ -1,15 +1,26 @@
+import { ArrowRight, Play, RotateCcw, ShieldAlert, SkipBack, SkipForward } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { CodeBlock } from "@/components/agents/code-block";
 import { ContextMeter } from "@/components/agents/context-meter";
 import { BarChart } from "@/components/charts/bar-chart";
 import { CompositionChart } from "@/components/charts/composition-chart";
 import { LineChart } from "@/components/charts/line-chart";
 import { Alert, AlertContent, AlertDescription, AlertIcon, AlertTitle } from "@/components/motion/alert";
+import { NumberTicker } from "@/components/motion/number-ticker";
 import { RangeSlider } from "@/components/motion/range-slider";
 import { StatusIcon } from "@/components/motion/status-icon";
+import { Switch } from "@/components/motion/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/motion/tabs";
+import { CodeSpotlight } from "@/components/teaching/CodeSpotlight";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  CODEMODE_HOST_PSEUDOCODE,
+  CODEMODE_SCRIPT_SNIPPET,
+  CODEMODE_WALKTHROUGH_STEPS,
+  CODEMODE_WRITE_TRY_SNIPPET,
+} from "@/data/codemodeFixtures";
 import {
   computeContextComparison,
   MONTREE_38_TOOLS,
@@ -20,7 +31,7 @@ import {
 } from "@/data/labFixtures";
 import { cn } from "@/lib/utils";
 
-type Lab4Tab = "montree-38" | "context-calc";
+type Lab4Tab = "montree-38" | "context-calc" | "principle-pseudocode";
 
 const PROFILE_OPTIONS: { readonly id: MontreeDocProfile; readonly label: string }[] = [
   { id: "reader", label: "阅读器 (reader)" },
@@ -38,6 +49,26 @@ export function Module4Playground() {
 
   const [serverCount, setServerCount] = useState<number>(4);
   const [turns, setTurns] = useState<number>(4);
+  const [walkStepIdx, setWalkStepIdx] = useState<number>(0);
+  const [walkPlaying, setWalkPlaying] = useState<boolean>(false);
+  const [tryDangerousWrite, setTryDangerousWrite] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!walkPlaying) return;
+    const timer = window.setInterval(() => {
+      setWalkStepIdx((prev) => {
+        if (prev >= CODEMODE_WALKTHROUGH_STEPS.length - 1) {
+          setWalkPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 2200);
+    return () => window.clearInterval(timer);
+  }, [walkPlaying]);
+
+  const activeWalkStep =
+    CODEMODE_WALKTHROUGH_STEPS[walkStepIdx] ?? CODEMODE_WALKTHROUGH_STEPS[0];
 
   const visibleSummary = useMemo(() => {
     switch (scopeFilter) {
@@ -123,6 +154,7 @@ export function Module4Playground() {
       <TabsList className="w-full justify-start">
         <TabsTrigger value="montree-38">1. montree 38 工具活体分流器</TabsTrigger>
         <TabsTrigger value="context-calc">2. Skills+CLI vs Code Mode 与 KV Cache 重算仪</TabsTrigger>
+        <TabsTrigger value="principle-pseudocode">3. Code Mode 执行原理与伪代码演练</TabsTrigger>
       </TabsList>
 
       <TabsContent value="montree-38" className="space-y-4">
@@ -325,8 +357,8 @@ export function Module4Playground() {
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-xl border border-border bg-card p-3.5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="min-w-0 rounded-xl border border-border bg-card p-3.5">
             <LineChart
               label="四种方案多轮累计输入 Token"
               categories={calc.turnCategories}
@@ -340,7 +372,7 @@ export function Module4Playground() {
             />
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-3.5">
+          <div className="min-w-0 rounded-xl border border-border bg-card p-3.5">
             <CompositionChart
               label="最后一轮上下文构成占比"
               periods={calc.finalBreakdown.map((item) => item.strategy.split("（")[0])}
@@ -386,6 +418,261 @@ export function Module4Playground() {
               <p className="text-[11px] leading-relaxed text-muted-foreground">{row.permissionNote}</p>
             </div>
           ))}
+        </div>
+      </TabsContent>
+
+      <TabsContent value="principle-pseudocode" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={walkStepIdx === 0}
+              onClick={() => {
+                setWalkPlaying(false);
+                setWalkStepIdx((i) => Math.max(0, i - 1));
+              }}
+            >
+              <SkipBack className="size-3.5" />
+              上一步
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              onClick={() => {
+                if (walkStepIdx >= CODEMODE_WALKTHROUGH_STEPS.length - 1) setWalkStepIdx(0);
+                setWalkPlaying((p) => !p);
+              }}
+              className="gap-1"
+            >
+              <Play className="size-3.5" />
+              {walkPlaying ? "暂停演示" : "自动播放 4 步"}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={walkStepIdx >= CODEMODE_WALKTHROUGH_STEPS.length - 1}
+              onClick={() => {
+                setWalkPlaying(false);
+                setWalkStepIdx((i) => Math.min(CODEMODE_WALKTHROUGH_STEPS.length - 1, i + 1));
+              }}
+            >
+              下一步
+              <SkipForward className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setWalkPlaying(false);
+                setWalkStepIdx(0);
+              }}
+            >
+              <RotateCcw className="size-3.5" />
+              重置
+            </Button>
+            <Badge variant="outline" className="font-mono text-[11px]">
+              步骤 {activeWalkStep.stepNum} / {CODEMODE_WALKTHROUGH_STEPS.length}
+            </Badge>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/35 px-3 py-1.5 text-xs">
+            <ShieldAlert className="size-3.5 shrink-0 text-warning" />
+            <span className="text-foreground">模拟脚本内调用高危写工具 run_lab_remediation</span>
+            <Switch
+              checked={tryDangerousWrite}
+              onCheckedChange={setTryDangerousWrite}
+              ariaLabel="Simulate write tool call inside Code Mode script"
+            />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-foreground">{activeWalkStep.stageTitle}</div>
+              <div className="text-[11px] text-muted-foreground">{activeWalkStep.stageSubtitle}</div>
+            </div>
+            <Badge variant="secondary" className="font-mono text-[10px]">
+              {activeWalkStep.codeMode.actionLabel}
+            </Badge>
+          </div>
+
+          <div className="grid items-center gap-2 md:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]">
+            {(
+              [
+                {
+                  phase: "llm-script",
+                  label: "1. 大模型只吐 1 段脚本",
+                  sub: "run_code({ code: ... })",
+                  active: activeWalkStep.codeMode.sandboxPhase === "discover",
+                },
+                {
+                  phase: "discover",
+                  label: "2. QuickJS-WASI 沙箱",
+                  sub: "searchTools / store / JS 过滤",
+                  active:
+                    activeWalkStep.codeMode.sandboxPhase === "discover" ||
+                    activeWalkStep.codeMode.sandboxPhase === "filter-return",
+                },
+                {
+                  phase: "bridge-exec",
+                  label: "3. WASI 桥 -> 宿主门禁",
+                  sub: "NestedToolRunner + 审批",
+                  active: activeWalkStep.codeMode.sandboxPhase === "bridge-exec" || tryDangerousWrite,
+                },
+                {
+                  phase: "filter-return",
+                  label: "4. 仅回传 280 B 摘要",
+                  sub: "48 KB 原数据不进历史",
+                  active: walkStepIdx === 3,
+                },
+              ] as const
+            ).map((node, index, arr) => (
+              <div key={node.phase} className="contents">
+                <div
+                  className={cn(
+                    "rounded-lg border p-2.5 text-left transition-colors",
+                    node.active
+                      ? "border-primary bg-accent shadow-xs"
+                      : "border-border bg-muted/25 text-muted-foreground",
+                  )}
+                >
+                  <div className="text-[11px] font-semibold text-foreground">{node.label}</div>
+                  <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">{node.sub}</div>
+                </div>
+                {index < arr.length - 1 ? (
+                  <div className="hidden justify-center md:flex">
+                    <motion.div
+                      animate={{ x: [0, 3, 0] }}
+                      transition={{ repeat: Number.POSITIVE_INFINITY, duration: 1.5 }}
+                    >
+                      <ArrowRight className="size-3.5 text-primary" />
+                    </motion.div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="min-w-0 space-y-3 rounded-xl border border-destructive/30 bg-card p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-foreground">
+                  左：传统平铺 MCP（4 轮 LLM 往返）
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {activeWalkStep.flatMcp.turnLabel} · {activeWalkStep.flatMcp.messageTitle}
+                </div>
+              </div>
+              <Badge variant="destructive" className="font-mono text-[11px]">
+                <NumberTicker value={activeWalkStep.flatMcp.cumulativeTokens} /> tok
+              </Badge>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>历史上下文膨胀进度</span>
+                <span className="font-mono">{activeWalkStep.flatMcp.contextPercent}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <motion.div
+                  className="h-full rounded-full bg-destructive"
+                  initial={false}
+                  animate={{ width: `${activeWalkStep.flatMcp.contextPercent}%` }}
+                  transition={{ duration: 0.35 }}
+                />
+              </div>
+            </div>
+
+            <CodeBlock
+              code={activeWalkStep.flatMcp.rawPayloadPreview}
+              language="json"
+              filename={`flat-mcp-step-${activeWalkStep.stepNum}.json`}
+              maxHeight={210}
+              wrap
+              labels={{ ready: "历史负荷快照", copy: "复制", copied: "已复制" }}
+            />
+
+            <p className="rounded-md bg-destructive/10 p-2.5 text-xs leading-relaxed text-foreground">
+              {activeWalkStep.flatMcp.problemNote}
+            </p>
+          </div>
+
+          <div className="min-w-0 space-y-3 rounded-xl border border-primary/40 bg-card p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-foreground">
+                  右：Code Mode（1 轮脚本 + QuickJS 沙箱内部执行）
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  当前高亮第 {activeWalkStep.codeMode.highlightLines.join(", ")} 行脚本执行点
+                </div>
+              </div>
+              <Badge variant="secondary" className="font-mono text-[11px] text-primary">
+                <NumberTicker value={activeWalkStep.codeMode.cumulativeTokens} /> tok
+              </Badge>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>模型输入上下文占用</span>
+                <span className="font-mono text-primary">{activeWalkStep.codeMode.contextPercent}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <motion.div
+                  className="h-full rounded-full bg-primary"
+                  initial={false}
+                  animate={{ width: `${activeWalkStep.codeMode.contextPercent}%` }}
+                  transition={{ duration: 0.35 }}
+                />
+              </div>
+            </div>
+
+            <CodeBlock
+              code={
+                tryDangerousWrite
+                  ? `${CODEMODE_SCRIPT_SNIPPET}\n\n${CODEMODE_WRITE_TRY_SNIPPET}`
+                  : CODEMODE_SCRIPT_SNIPPET
+              }
+              language="typescript"
+              filename="quickjs-codemode-script.js"
+              highlightLines={[...activeWalkStep.codeMode.highlightLines]}
+              maxHeight={260}
+              labels={{ ready: "QuickJS 沙箱内运行", copy: "复制脚本", copied: "已复制" }}
+            />
+
+            <div className="rounded-md bg-accent/60 p-2.5 text-xs leading-relaxed text-foreground">
+              <div className="font-semibold text-primary">沙箱内存与上下文说明：</div>
+              <p className="mt-1 text-muted-foreground">{activeWalkStep.codeMode.sandboxMemoryNote}</p>
+              <p className="mt-1 text-foreground">{activeWalkStep.codeMode.advantageNote}</p>
+            </div>
+
+            {tryDangerousWrite ? (
+              <Alert variant="warning">
+                <AlertIcon />
+                <AlertContent>
+                  <AlertTitle>权限边界实测：脚本无法绕过宿主审批门禁</AlertTitle>
+                  <AlertDescription className="text-xs">
+                    {activeWalkStep.codeMode.blockedWriteNote}
+                  </AlertDescription>
+                </AlertContent>
+              </Alert>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
+          <div className="text-xs font-semibold text-foreground">
+            宿主侧执行引擎核心伪代码（点击右侧 4 张卡片联动高亮）
+          </div>
+          <CodeSpotlight excerpt={CODEMODE_HOST_PSEUDOCODE} />
         </div>
       </TabsContent>
     </Tabs>

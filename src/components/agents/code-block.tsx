@@ -1,9 +1,9 @@
 "use client";
 // beui.dev/components/agents/code-block
 
-import { Check, Copy, FileCode2, LoaderCircle } from "lucide-react";
+import { Check, Copy, FileCode2, LoaderCircle, WrapText } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AgentCodeLanguage,
   AgentCodeLine,
@@ -22,6 +22,8 @@ export const codeBlockMessages = {
   ready: "Ready",
   copy: "Copy code",
   copied: "Copied",
+  wrapOn: "自动换行",
+  wrapOff: "横向滚动",
 };
 
 export type CodeBlockMessages = typeof codeBlockMessages;
@@ -76,6 +78,10 @@ export function CodeBlock({
   const reduce = useReducedMotion() ?? false;
   const viewportRef = useRef<HTMLDivElement>(null);
   const { copied, copy: handleCopy } = useCopy({ text: code, onCopy });
+  const [isWrapped, setIsWrapped] = useState<boolean>(wrap);
+  useEffect(() => {
+    setIsWrapped(wrap);
+  }, [wrap]);
   const streaming = status === "streaming";
   const tokens = useAgentCodeTokens(code, language);
   const highlighted = useMemo(
@@ -112,7 +118,7 @@ export function CodeBlock({
       data-state={status}
       aria-busy={streaming}
       className={cn(
-        "w-full overflow-hidden rounded-2xl bg-muted/80 text-sm",
+        "w-full min-w-0 max-w-full overflow-hidden rounded-2xl bg-muted/80 text-sm",
         className,
       )}
     >
@@ -148,6 +154,24 @@ export function CodeBlock({
             {streaming ? t("writing") : t("ready")}
           </ActionSwapRollText>
         </span>
+        <Tooltip content={isWrapped ? t("wrapOff") : t("wrapOn")} side="top">
+          <motion.button
+            type="button"
+            aria-label={isWrapped ? t("wrapOff") : t("wrapOn")}
+            aria-pressed={isWrapped}
+            onClick={() => setIsWrapped((prev) => !prev)}
+            whileTap={reduce ? undefined : { scale: 0.95 }}
+            transition={SPRING_PRESS}
+            className={cn(
+              "grid size-7 shrink-0 place-items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              isWrapped
+                ? "bg-background/90 text-foreground"
+                : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+            )}
+          >
+            <WrapText className="size-3.5" />
+          </motion.button>
+        </Tooltip>
         {copyable || onCopy ? (
           <Tooltip content={copied ? t("copied") : t("copy")} side="top">
             <motion.button
@@ -174,10 +198,15 @@ export function CodeBlock({
         ref={viewportRef}
         role={streaming ? "log" : undefined}
         aria-live={streaming ? "polite" : undefined}
-        className="scrollbar-hide overflow-auto border-t border-foreground/[0.06] py-2"
+        className="scrollbar-thin overflow-auto border-t border-foreground/[0.06] py-2"
         style={{ maxHeight }}
       >
-        <pre className="m-0 min-w-max font-mono text-xs leading-5 text-foreground/85">
+        <pre
+          className={cn(
+            "m-0 font-mono text-xs leading-5 text-foreground/85",
+            isWrapped ? "w-full min-w-0" : "min-w-max",
+          )}
+        >
           <code>
             {lines.map((line, index) => {
               const lineNumber = index + 1;
@@ -206,7 +235,7 @@ export function CodeBlock({
                     className={cn(
                       "pr-4",
                       showLineNumbers ? "pl-1" : "pl-4",
-                      wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+                      isWrapped ? "whitespace-pre-wrap break-all sm:break-words" : "whitespace-pre",
                     )}
                   />
                 </span>

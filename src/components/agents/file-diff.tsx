@@ -247,7 +247,7 @@ export function FileDiff({
               ref={viewportRef}
               data-slot="file-diff-viewport"
               aria-live="polite"
-              className="scrollbar-hide overflow-auto"
+              className="scrollbar-thin overflow-auto"
               style={{ maxHeight }}
             >
               <div className="font-mono text-xs leading-5">

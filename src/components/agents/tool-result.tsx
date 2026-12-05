@@ -308,12 +308,12 @@ export function ToolResult({
         open={currentOpen}
       >
         <div className="pl-6 pt-1.5">
-          <div className="overflow-hidden rounded-xl bg-muted/80">
+          <div className="min-w-0 overflow-hidden rounded-xl bg-muted/80">
           <div
             ref={viewportRef}
             role="log"
             aria-live="polite"
-            className="scrollbar-hide overflow-y-auto"
+            className="scrollbar-thin overflow-auto"
             style={{ maxHeight }}
           >
             <div className={cn("p-3", contentClassName)}>{children}</div>

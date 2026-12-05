@@ -182,8 +182,8 @@ export function Module1Playground() {
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-2">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-2">
           <div className="text-xs font-medium text-muted-foreground">1. 暴露给模型的参数 Schema</div>
           <CodeBlock
             code={tool.schemaJson}
@@ -194,7 +194,7 @@ export function Module1Playground() {
           />
         </div>
 
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <div className="text-xs font-medium text-muted-foreground">2. 本次模型传入的 arguments</div>
           <CodeBlock
             code={sim.inputJson}
@@ -303,7 +303,7 @@ export function Module1Playground() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <CodeBlock
               code={SCHEMA_CONTRACT_JSON}
               language="json"

@@ -237,7 +237,7 @@ export function Module0Playground() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
-            <div className="space-y-3 rounded-lg border border-border bg-card p-3">
+            <div className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3">
               <AgentActivity
                 items={activityItems}
                 status={stepIndex < scenario.steps.length - 1 ? "working" : "complete"}
